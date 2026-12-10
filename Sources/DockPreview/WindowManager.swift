@@ -31,10 +31,15 @@ enum WindowManager {
         // Accessibility view of the same windows: tells us which are real
         // (standard windows / dialogs), which are minimized, and lets us raise/close them.
         var axByID: [CGWindowID: (element: AXUIElement, minimized: Bool, title: String?)] = [:]
+        var axUnavailable = Set<pid_t>()
         for pid in pids {
             let appElement = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(appElement, 0.4)
-            guard let axWindows: [AXUIElement] = axValue(appElement, kAXWindowsAttribute) else { continue }
+            AXUIElementSetMessagingTimeout(appElement, 1.0)
+            guard let axWindows: [AXUIElement] = axValue(appElement, kAXWindowsAttribute) else {
+                // The app did not answer (busy or slow). Fall back to the window server's view below.
+                axUnavailable.insert(pid)
+                continue
+            }
             for window in axWindows {
                 let subrole: String? = axValue(window, kAXSubroleAttribute)
                 guard subrole == kAXStandardWindowSubrole || subrole == kAXDialogSubrole else { continue }
@@ -55,7 +60,16 @@ enum WindowManager {
             let scTitle = window.title ?? ""
             // Windows unknown to accessibility are either on another Space (keep,
             // if they look like real windows) or helper surfaces (skip).
-            if ax == nil && (window.isOnScreen || scTitle.isEmpty) { continue }
+            if ax == nil {
+                if scTitle.isEmpty { continue }
+                // Without an accessibility answer, titled on-screen windows are the best guess.
+                if window.isOnScreen && !axUnavailable.contains(owner.processID) { continue }
+            }
+            // Windows the app has ordered out are on no Space at all. Minimized windows
+            // and windows of a hidden app are legitimately off every Space, so keep those.
+            let appHidden = NSRunningApplication(processIdentifier: owner.processID)?.isHidden ?? false
+            if !window.isOnScreen, !(ax?.minimized ?? false), !appHidden,
+               !windowIsOnSomeSpace(window.windowID) { continue }
             let title = [scTitle, ax?.title ?? "", item.name].first { !$0.isEmpty } ?? ""
             result.append(WindowInfo(id: window.windowID, pid: owner.processID, title: title,
                                      size: window.frame.size, frame: window.frame, scWindow: window,

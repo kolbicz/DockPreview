@@ -17,6 +17,19 @@ func _SLPSSetFrontProcessWithOptions(_ psn: inout ProcessSerialNumber, _ windowI
 @_silgen_name("SLPSPostEventRecordTo") @discardableResult
 func SLPSPostEventRecordTo(_ psn: inout ProcessSerialNumber, _ bytes: inout UInt8) -> CGError
 
+@_silgen_name("CGSMainConnectionID")
+func CGSMainConnectionID() -> Int32
+
+@_silgen_name("CGSCopySpacesForWindows")
+func CGSCopySpacesForWindows(_ connection: Int32, _ mask: Int32, _ windowIDs: CFArray) -> CFArray
+
+/// Whether the window server has the window on any Space. Helper windows that an
+/// app keeps around but has ordered out (search popups, hidden web views) are on none.
+func windowIsOnSomeSpace(_ windowID: CGWindowID) -> Bool {
+    let spaces = CGSCopySpacesForWindows(CGSMainConnectionID(), 7, [windowID] as CFArray) as? [Any]
+    return !(spaces ?? []).isEmpty
+}
+
 /// Makes `windowID` the key window of the process `psn`.
 func makeKeyWindow(_ psn: inout ProcessSerialNumber, _ windowID: CGWindowID) {
     var bytes = [UInt8](repeating: 0, count: 0xf8)

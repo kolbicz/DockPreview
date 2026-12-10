@@ -1,4 +1,7 @@
 import AppKit
+import os
+
+private let log = Logger(subsystem: "local.dockpreview.DockPreview", category: "preview")
 
 private func r(_ f: CGRect) -> String { "(\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)))" }
 
@@ -48,19 +51,35 @@ final class PreviewController {
     private func mouseIsOn(_ item: DockItem) -> DockItem? {
         let mouse = NSEvent.mouseLocation
         if panel.isVisible && panel.frame.contains(mouse) { return nil }
-        guard let live = dock.currentItem(), live.url == item.url,
-              live.frame.insetBy(dx: -3, dy: -8).contains(mouse) else { return nil }
-        return live
+        guard let live = dock.currentItem(), live.url == item.url else { return nil }
+        // The Dock's own hover area is larger than the icon's reported frame: it includes
+        // the gaps between icons and everything out to the screen edge. Be as generous.
+        var area = live.frame.insetBy(dx: -14, dy: -14)
+        switch live.edge {
+        case .bottom: area = area.union(CGRect(x: area.minX, y: live.frame.minY - 40, width: area.width, height: 40))
+        case .left:   area = area.union(CGRect(x: live.frame.minX - 40, y: area.minY, width: 40, height: area.height))
+        case .right:  area = area.union(CGRect(x: live.frame.maxX, y: area.minY, width: 40, height: area.height))
+        }
+        return area.contains(mouse) ? live : nil
     }
 
     private func hoverChanged(_ item: DockItem?) {
         guard let item else { return }   // leaving the Dock is handled by the poll timer
         if item.url == shown?.url {
-            // Same icon, but magnification may have moved or resized it: keep the panel attached.
-            if let old = shown?.frame, abs(old.midX - item.frame.midX) > 3 || abs(old.maxY - item.frame.maxY) > 3
-                || abs(old.midY - item.frame.midY) > 3 {
-                shown = item
-                panel.place(next: item, contentSize: nil)
+            // Same icon again. Magnification makes the icon grow and shrink as the mouse
+            // moves; the panel only ever moves further away from the Dock (so it never
+            // overlaps a grown icon) and otherwise stays exactly where it is.
+            if let old = shown?.frame {
+                let grew: Bool
+                switch item.edge {
+                case .bottom: grew = item.frame.maxY > old.maxY + 3
+                case .left:   grew = item.frame.maxX > old.maxX + 3
+                case .right:  grew = item.frame.minX < old.minX - 3
+                }
+                if grew {
+                    shown = item
+                    panel.place(next: item, contentSize: nil)
+                }
             }
             return
         }
@@ -73,10 +92,19 @@ final class PreviewController {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             // Re-check against the live pointer; also picks up the icon's magnified frame.
-            guard gen == self.generation, let item = self.mouseIsOn(item) else { return }
+            guard gen == self.generation else { return }
+            guard let item = self.mouseIsOn(item) else {
+                let m = NSEvent.mouseLocation
+                log.notice("skipped \(item.name, privacy: .public): pointer \(Int(m.x)),\(Int(m.y)) not on icon \(Int(item.frame.minX)),\(Int(item.frame.minY)) \(Int(item.frame.width))x\(Int(item.frame.height))")
+                return
+            }
             let found = await WindowManager.windows(for: item)
             guard gen == self.generation else { return }
-            guard !found.isEmpty else { self.hide("no windows for \(item.name)"); return }
+            guard !found.isEmpty else {
+                log.notice("skipped \(item.name, privacy: .public): no windows found")
+                self.hide("no windows for \(item.name)")
+                return
+            }
             self.show(item, found)
 
             let limit = self.layout(count: found.count, item: item).limit
