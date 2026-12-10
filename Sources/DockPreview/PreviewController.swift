@@ -13,6 +13,13 @@ final class PreviewController {
     private lazy var peek = PeekPanel()
     private var peekToken = 0
 
+    // Drag and drop: the Dock reports no hovering while something is being dragged,
+    // so during a drag the icon under the pointer is found by hit-testing instead.
+    private var dragPasteboardCount = NSPasteboard(name: .drag).changeCount
+    private var dragging = false
+    private var dragItemURL: URL?
+    private var lastDragCheck = Date.distantPast
+
     private var shown: DockItem?
     private var windows: [CGWindowID: WindowInfo] = [:]
     private var cache: [CGWindowID: NSImage] = [:]
@@ -40,8 +47,17 @@ final class PreviewController {
         dock.start()
         // A click anywhere outside the panel (including on the Dock icon itself) dismisses it.
         NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            guard let self, self.panel.isVisible else { return }
+            guard let self else { return }
+            self.dragPasteboardCount = NSPasteboard(name: .drag).changeCount
+            guard self.panel.isVisible else { return }
             self.hide("click outside")
+        }
+        NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDragged) { [weak self] _ in self?.mouseDragged() }
+        NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
+            guard let self else { return }
+            self.dragging = false
+            self.dragItemURL = nil
+            self.model.dragging = false
         }
     }
 
@@ -51,6 +67,10 @@ final class PreviewController {
     private func mouseIsOn(_ item: DockItem) -> DockItem? {
         let mouse = NSEvent.mouseLocation
         if panel.isVisible && panel.frame.contains(mouse) { return nil }
+        if dragging {
+            let hit = dock.item(at: mouse)
+            return hit?.url == item.url ? hit : nil
+        }
         guard let live = dock.currentItem(), live.url == item.url else { return nil }
         // The Dock's own hover area is larger than the icon's reported frame: it includes
         // the gaps between icons and everything out to the screen edge. Be as generous.
@@ -61,6 +81,24 @@ final class PreviewController {
         case .right:  area = area.union(CGRect(x: live.frame.maxX, y: area.minY, width: 40, height: area.height))
         }
         return area.contains(mouse) ? live : nil
+    }
+
+    /// Called for every mouse-dragged event anywhere on screen.
+    private func mouseDragged() {
+        guard Settings.dragAndDrop else { return }
+        if !dragging {
+            // The drag pasteboard changes when a real drag session (files, text, images)
+            // starts; moving a window or selecting text does not touch it.
+            guard NSPasteboard(name: .drag).changeCount != dragPasteboardCount else { return }
+            dragging = true
+            model.dragging = true
+        }
+        guard Date().timeIntervalSince(lastDragCheck) > 0.06 else { return }
+        lastDragCheck = Date()
+        let item = dock.item(at: NSEvent.mouseLocation)
+        guard item?.url != dragItemURL else { return }
+        dragItemURL = item?.url
+        hoverChanged(item)
     }
 
     private func hoverChanged(_ item: DockItem?) {
@@ -232,7 +270,7 @@ final class PreviewController {
     private func startPolling() {
         outsideTicks = 0
         guard pollTimer == nil else { return }
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.poll() }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.poll() }
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
     }
@@ -253,9 +291,16 @@ final class PreviewController {
             outsideTicks = 0
         } else {
             outsideTicks += 1
-            // Slightly longer than the switch delay, so moving to a distant icon
-            // swaps the previews instead of hiding and re-showing them.
-            if outsideTicks >= 4 { hide("mouse left zone \(r(zone))") }
+            // Still along the Dock (heading for another icon): wait a little longer than
+            // the switch delay, so the previews swap instead of hiding and re-showing.
+            // Anywhere else the pointer has left for another app: hide right away.
+            let inDock: Bool
+            switch shown.edge {
+            case .bottom: inDock = mouse.y <= shown.frame.maxY + 8
+            case .left:   inDock = mouse.x <= shown.frame.maxX + 8
+            case .right:  inDock = mouse.x >= shown.frame.minX - 8
+            }
+            if !inDock || outsideTicks >= 8 { hide("mouse left zone \(r(zone))") }
         }
     }
 }

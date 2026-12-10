@@ -5,7 +5,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-IDENTITY="${CODESIGN_IDENTITY:-Apple Development}"
+# Signing identity, by SHA-1 hash: several certificates share the name "Apple Development",
+# and the app must keep being signed with the same one or macOS forgets its permissions.
+# List the available ones with: security find-identity -v -p codesigning
+IDENTITY="${CODESIGN_IDENTITY:-103423F9C60345503B2F55D8F49D1115A395CB8E}"
 APP="build/DockPreview.app"
 
 swift build -c release

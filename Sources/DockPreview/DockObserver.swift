@@ -17,6 +17,7 @@ final class DockObserver {
 
     private var observer: AXObserver?
     private var list: AXUIElement?
+    private var dockElement: AXUIElement?
     private var launchToken: NSObjectProtocol?
 
     func start() {
@@ -37,6 +38,7 @@ final class DockObserver {
         }
         observer = nil
         list = nil
+        dockElement = nil
 
         guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return }
         let dockElement = AXUIElementCreateApplication(dock.processIdentifier)
@@ -56,13 +58,29 @@ final class DockObserver {
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(newObserver), .defaultMode)
         self.observer = newObserver
         self.list = list
+        self.dockElement = dockElement
     }
 
-    /// The application icon currently under the mouse, if any.
+    /// The application icon the Dock last reported as hovered, if any.
     func currentItem() -> DockItem? {
         guard let list,
               let selected: [AXUIElement] = axValue(list, kAXSelectedChildrenAttribute),
-              let element = selected.first,
+              let element = selected.first else { return nil }
+        return makeItem(element)
+    }
+
+    /// The application icon at a screen point (Cocoa coordinates). Unlike `currentItem`
+    /// this also works during a drag, when the Dock does not report hovering.
+    func item(at point: CGPoint) -> DockItem? {
+        guard let dockElement, let primary = NSScreen.screens.first else { return nil }
+        var element: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(dockElement, Float(point.x), Float(primary.frame.height - point.y),
+                                               &element) == .success, let element else { return nil }
+        return makeItem(element)
+    }
+
+    private func makeItem(_ element: AXUIElement) -> DockItem? {
+        guard let list,
               (axValue(element, kAXSubroleAttribute) as String?) == "AXApplicationDockItem",
               let url: URL = axValue(element, kAXURLAttribute),
               let axRect = axFrame(element),

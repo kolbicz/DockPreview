@@ -7,11 +7,13 @@ enum Settings {
     static let thumbWidthKey = "thumbWidth"
     static let maxRowsKey = "maxRows"
     static let peekKey = "peekOnHover"
+    static let dragKey = "dragAndDrop"
 
     private static var defaults: UserDefaults { .standard }
 
     static var hoverDelay: TimeInterval { defaults.object(forKey: hoverDelayKey) as? Double ?? 0.25 }
     static var peekOnHover: Bool { defaults.object(forKey: peekKey) as? Bool ?? true }
+    static var dragAndDrop: Bool { defaults.object(forKey: dragKey) as? Bool ?? true }
     static var maxRows: Int { max(1, defaults.object(forKey: maxRowsKey) as? Int ?? 2) }
     /// Largest thumbnail size in points (16:10 box; windows are fitted into it).
     static var maxThumb: CGSize {
@@ -25,6 +27,7 @@ struct SettingsView: View {
     @AppStorage(Settings.thumbWidthKey) private var thumbWidth = 240.0
     @AppStorage(Settings.maxRowsKey) private var maxRows = 2
     @AppStorage(Settings.peekKey) private var peekOnHover = true
+    @AppStorage(Settings.dragKey) private var dragAndDrop = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -52,8 +55,9 @@ struct SettingsView: View {
             }
             Section {
                 Toggle("Show the window when hovering its preview", isOn: $peekOnHover)
+                Toggle("Show previews while dragging", isOn: $dragAndDrop)
             } footer: {
-                Text("The window is only shown, not activated. Click the preview to switch to it.")
+                Text("Hovering only shows the window; click the preview to switch to it. While dragging a file or text, pause on a preview to bring that window forward, then drop into it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

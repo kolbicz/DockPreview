@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PreviewItem: Identifiable {
     let id: CGWindowID
@@ -14,6 +15,8 @@ final class PreviewModel: ObservableObject {
     @Published var items: [PreviewItem] = []
     @Published var vertical = false
     @Published var perLine = Int.max
+    /// True while the user is dragging something; previews then act as spring-loaded targets.
+    @Published var dragging = false
     var appIcon: NSImage?
     var onSelect: (CGWindowID) -> Void = { _ in }
     var onClose: (CGWindowID) -> Void = { _ in }
@@ -21,10 +24,24 @@ final class PreviewModel: ObservableObject {
     var onHover: (CGWindowID, Bool) -> Void = { _, _ in }
 }
 
+/// Tracks a drag hovering over a preview. The drop itself is never accepted here:
+/// pausing brings the real window forward, and the user drops into that.
+private struct SpringLoadDelegate: DropDelegate {
+    let entered: () -> Void
+    let exited: () -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { true }
+    func dropEntered(info: DropInfo) { entered() }
+    func dropExited(info: DropInfo) { exited() }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .cancel) }
+    func performDrop(info: DropInfo) -> Bool { exited(); return false }
+}
+
 private struct ThumbnailView: View {
     let item: PreviewItem
     let model: PreviewModel
     @State private var hovering = false
+    @State private var springToken = 0
 
     var body: some View {
         VStack(spacing: 6) {
@@ -82,6 +99,22 @@ private struct ThumbnailView: View {
         .animation(.easeOut(duration: 0.12), value: hovering)
         .contentShape(Rectangle())
         .onHover { hovering = $0; model.onHover(item.id, $0) }
+        .onDrop(of: [.item, .data, .text, .url, .fileURL], delegate: SpringLoadDelegate(
+            entered: {
+                hovering = true
+                model.onHover(item.id, true)
+                springToken += 1
+                let token = springToken
+                // Pausing on a preview while dragging switches to that window.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    if token == springToken && hovering { model.onSelect(item.id) }
+                }
+            },
+            exited: {
+                springToken += 1
+                hovering = false
+                model.onHover(item.id, false)
+            }))
         .onTapGesture { model.onSelect(item.id) }
     }
 }
