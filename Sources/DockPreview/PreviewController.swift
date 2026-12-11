@@ -12,6 +12,7 @@ final class PreviewController {
     private lazy var panel = PreviewPanel(model: model)
     private lazy var peek = PeekPanel()
     private var peekToken = 0
+    private var showToken = 0        // changes whenever the popup's content changes or it hides
 
     // Drag and drop: the Dock reports no hovering while something is being dragged,
     // so during a drag the icon under the pointer is found by hit-testing instead.
@@ -211,6 +212,7 @@ final class PreviewController {
         }
         shown = item
         panel.place(next: item, contentSize: nil)
+        startLiveRefresh(found, limit: limit)
         // One run-loop turn lets SwiftUI lay out the new previews before the panel appears.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.shown?.url == item.url else { return }
@@ -219,8 +221,36 @@ final class PreviewController {
         startPolling()
     }
 
+    /// Live thumbnails: re-capture the shown windows about once a second for as
+    /// long as this content stays on screen.
+    private func startLiveRefresh(_ found: [WindowInfo], limit: CGSize) {
+        showToken += 1
+        let token = showToken
+        Task { @MainActor in
+            while true {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard token == self.showToken else { return }
+                guard Settings.liveThumbnails else { continue }
+                let current = found.filter { self.windows[$0.id] != nil }   // minus windows closed meanwhile
+                await withTaskGroup(of: (CGWindowID, NSImage?).self) { group in
+                    for window in current {
+                        group.addTask { (window.id, await WindowManager.capture(window, maxPoints: limit)) }
+                    }
+                    for await (id, image) in group {
+                        guard token == self.showToken, let image else { continue }
+                        self.cache[id] = image
+                        if let index = self.model.items.firstIndex(where: { $0.id == id }) {
+                            self.model.items[index].image = image
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func hide(_ reason: String) {
         generation += 1
+        showToken += 1
         shown = nil
         peekToken += 1
         peek.dismiss()
