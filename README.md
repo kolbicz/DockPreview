@@ -24,6 +24,12 @@ the preview part of HyperDock, with no window management.
 
 DockPreview makes no network connections.
 
+## Reporting a problem
+
+Turn on **Diagnostic logging** in Settings, reproduce the problem, then press **Copy Log** and
+paste the result into your issue. The log holds app names, window counts and pointer positions,
+no window titles or contents, and it never leaves your Mac unless you paste it somewhere.
+
 ## Install
 
 Download the DMG from the [Releases](../../releases) page, drag DockPreview to Applications and

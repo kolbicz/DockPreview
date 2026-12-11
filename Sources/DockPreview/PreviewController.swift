@@ -1,7 +1,5 @@
 import AppKit
-import os
 
-private let log = Logger(subsystem: "local.dockpreview.DockPreview", category: "preview")
 
 private func r(_ f: CGRect) -> String { "(\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)))" }
 
@@ -134,13 +132,13 @@ final class PreviewController {
             guard gen == self.generation else { return }
             guard let item = self.mouseIsOn(item) else {
                 let m = NSEvent.mouseLocation
-                log.notice("skipped \(item.name, privacy: .public): pointer \(Int(m.x)),\(Int(m.y)) not on icon \(Int(item.frame.minX)),\(Int(item.frame.minY)) \(Int(item.frame.width))x\(Int(item.frame.height))")
+                Diagnostics.log("skipped \(item.name): pointer \(Int(m.x)),\(Int(m.y)) not on icon \(Int(item.frame.minX)),\(Int(item.frame.minY)) \(Int(item.frame.width))x\(Int(item.frame.height))")
                 return
             }
             let found = await WindowManager.windows(for: item)
             guard gen == self.generation else { return }
             guard !found.isEmpty else {
-                log.notice("skipped \(item.name, privacy: .public): no windows found")
+                Diagnostics.log("skipped \(item.name): no windows found")
                 self.hide("no windows for \(item.name)")
                 return
             }
@@ -196,6 +194,7 @@ final class PreviewController {
     }
 
     private func show(_ item: DockItem, _ found: [WindowInfo]) {
+        Diagnostics.log("show \(item.name): \(found.count) windows, icon \(r(item.frame))")
         if cache.count > 80 { cache.removeAll() }
         let (limit, perLine) = layout(count: found.count, item: item)
         windows = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -249,6 +248,7 @@ final class PreviewController {
     }
 
     private func hide(_ reason: String) {
+        if panel.isVisible { Diagnostics.log("hide: \(reason)") }
         generation += 1
         showToken += 1
         shown = nil

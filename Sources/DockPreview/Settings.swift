@@ -9,6 +9,7 @@ enum Settings {
     static let peekKey = "peekOnHover"
     static let dragKey = "dragAndDrop"
     static let liveKey = "liveThumbnails"
+    static let diagnosticsKey = "diagnostics"
 
     private static var defaults: UserDefaults { .standard }
 
@@ -16,6 +17,7 @@ enum Settings {
     static var peekOnHover: Bool { defaults.object(forKey: peekKey) as? Bool ?? true }
     static var dragAndDrop: Bool { defaults.object(forKey: dragKey) as? Bool ?? true }
     static var liveThumbnails: Bool { defaults.object(forKey: liveKey) as? Bool ?? true }
+    static var diagnostics: Bool { defaults.bool(forKey: diagnosticsKey) }
     static var maxRows: Int { max(1, defaults.object(forKey: maxRowsKey) as? Int ?? 2) }
     /// Largest thumbnail size in points (16:10 box; windows are fitted into it).
     static var maxThumb: CGSize {
@@ -31,6 +33,8 @@ struct SettingsView: View {
     @AppStorage(Settings.peekKey) private var peekOnHover = true
     @AppStorage(Settings.dragKey) private var dragAndDrop = true
     @AppStorage(Settings.liveKey) private var liveThumbnails = true
+    @AppStorage(Settings.diagnosticsKey) private var diagnostics = false
+    @State private var copied = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -77,6 +81,26 @@ struct SettingsView: View {
                     }
             } footer: {
                 Text("With the Dock on the left or right, rows become columns. Previews shrink when they would not fit on the screen otherwise.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Diagnostic logging", isOn: $diagnostics)
+                    .onChange(of: diagnostics) { _, enabled in
+                        if !enabled { Diagnostics.clear() }
+                    }
+                LabeledContent(copied ? "Copied to the clipboard" : "Reproduce the problem, then copy the log") {
+                    Button("Copy Log") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Diagnostics.report(), forType: .string)
+                        copied = true
+                    }
+                    .disabled(!diagnostics)
+                }
+            } header: {
+                Text("Support")
+            } footer: {
+                Text("Records which apps you hover in the Dock, how many windows they have and where the pointer is. No window titles or contents. The log stays on this Mac until you copy it, and is cleared when you turn logging off or quit.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
