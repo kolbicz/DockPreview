@@ -48,3 +48,7 @@ across rebuilds.
 DockPreview uses a few private macOS calls (window IDs for accessibility elements, bringing a
 single window to the front, Space membership). They can break with a macOS update, and they
 rule out the Mac App Store.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
